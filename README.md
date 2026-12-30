@@ -1,7 +1,23 @@
-# Wiggle
+# Wiggle Snake
 
-Run the app from the project directory using the virtual environment's Python:
+Wiggle is a small animated snake made with Python and `p5`. The snake moves
+across the screen with a gently wiggling body and a red, forked tongue.
+
+## Run
+
+From the project directory, start it with the included virtual environment:
 
 ```bash
-wiggle-env/bin/python main.py
+./wiggle-env/bin/python main.py
 ```
+
+When it starts, enter your name and choose a color by number:
+
+1. Orange
+2. Green
+3. Blue
+4. Purple
+5. Yellow
+6. Cyan
+
+The program repeats the color question if you enter an unlisted number.
