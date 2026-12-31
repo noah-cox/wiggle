@@ -2,6 +2,7 @@
 
 Wiggle is a small animated snake made with Python and `p5`. The snake moves
 across the screen with a gently wiggling body and a red, forked tongue.
+The play area has a visible border; the game ends when the snake reaches it.
 
 ## Run
 

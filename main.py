@@ -4,6 +4,9 @@ from math import sin
 from p5 import *
 
 x = 0  # starting position of the snake
+CANVAS_WIDTH = 800
+CANVAS_HEIGHT = 600
+BORDER_WIDTH = 6
 
 player_name = input("What's your name? ").strip() or "friend"
 color_choices = {
@@ -29,13 +32,19 @@ while True:
 
 
 def setup():
-    size(100000000000, 100000000)  # set the size of the window
+    size(CANVAS_WIDTH, CANVAS_HEIGHT)
     no_stroke()
 
 def draw():
     global x
     offset = sin(x * 0.1) * 5
     background('black')
+    no_stroke()
+    fill('white')
+    rect(0, 0, CANVAS_WIDTH, BORDER_WIDTH)
+    rect(0, CANVAS_HEIGHT - BORDER_WIDTH, CANVAS_WIDTH, BORDER_WIDTH)
+    rect(0, 0, BORDER_WIDTH, CANVAS_HEIGHT)
+    rect(CANVAS_WIDTH - BORDER_WIDTH, 0, BORDER_WIDTH, CANVAS_HEIGHT)
     fill(snake_color)
     circle(200+x, 200+offset, 50)  # draw the snake's head
     circle(165+x, 200-offset, 40)  # draw the snake's body
@@ -50,6 +59,19 @@ def draw():
     triangle(219+x, 202+offset, 219+x, 206+offset, 241+x, 204+offset)
     triangle(238+x, 204+offset, 247+x, 199+offset, 243+x, 205+offset)
     triangle(238+x, 204+offset, 243+x, 203+offset, 247+x, 209+offset)
-    x += 2   # increase x by 2
+    snake_left = x + 60
+    snake_right = x + 247
+    snake_top = min(175 + offset, 180 - offset)
+    snake_bottom = max(225 + offset, 220 - offset)
+    if (
+        snake_left <= BORDER_WIDTH
+        or snake_right >= CANVAS_WIDTH - BORDER_WIDTH
+        or snake_top <= BORDER_WIDTH
+        or snake_bottom >= CANVAS_HEIGHT - BORDER_WIDTH
+    ):
+        print("Game over! The snake hit the edge.")
+        no_loop()
+    else:
+        x += 2   # increase x by 2
 
 run()
