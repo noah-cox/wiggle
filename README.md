@@ -22,3 +22,7 @@ When it starts, enter your name and choose a color by number:
 6. Cyan
 
 The program repeats the color question if you enter an unlisted number.
+
+The scoreboard and game-over screen use the bundled Road Rage display font
+for a jagged, painted look. Its SIL Open Font License is included at
+[`fonts/OFL-RoadRage.txt`](fonts/OFL-RoadRage.txt).

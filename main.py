@@ -120,7 +120,7 @@ def draw():
         text_font(create_font("DejaVuSans.ttf", 72))
         text_leading(20)
         text(
-            f"GAME OVER\nYour score: {score}\n",
+            f"GAME OVER\nYOUR SCORE: {score}\n",
             CANVAS_WIDTH / 2,
             CANVAS_HEIGHT / 2,
         )
@@ -176,14 +176,22 @@ def draw():
     text_align(CENTER, CENTER)
     text_font(score_font)
     text_leading(10)
-    text(f"SCORE: {score}\n", CANVAS_WIDTH * 1/4, SCOREBOARD_HEIGHT / 2)
+    scoreboard_text_y = SCOREBOARD_HEIGHT / 2 - 6
+    text(f"SCORE: {score}\n", CANVAS_WIDTH * 5/7, scoreboard_text_y)
 
     # fill('white')
     # text_align(LEFT, CENTER)
     # text_font(score_font)
     # text_leading(10)
+    text("WIGGLE SNAKE 1P\n", CANVAS_WIDTH * 1/7, scoreboard_text_y)
 
-    text(f"Player: {player_name}\n", CANVAS_WIDTH * 3/4, SCOREBOARD_HEIGHT / 2)
+    text("WHO CAN EAT THE MOST?\n", CANVAS_WIDTH * 2/5, scoreboard_text_y)
+
+    text(
+        f"PLAYER: {player_name.upper()}\n",
+        CANVAS_WIDTH * 6/7,
+        scoreboard_text_y,
+    )
 
     # Draw the apple before the snake.
     if food is not None:
