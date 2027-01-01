@@ -1,18 +1,25 @@
 
 
+import argparse
+import json
 import random
 from math import sin
+from pathlib import Path
+
+import glfw
 from p5 import *
+from p5.sketch.userspace import p5 as p5_runtime
 
 # Window, movement, and drawing settings.
 CANVAS_WIDTH = 1900
 CANVAS_HEIGHT = 900
 BORDER_WIDTH = 6
-SCOREBOARD_HEIGHT = 70
+SCOREBOARD_HEIGHT = 120
 SNAKE_STEP = 20
 MOVE_EVERY = 5
 FOOD_SIZE = 50
 SEGMENT_SIZES = (50, 40, 40, 40, 30)
+HIGH_SCORES_PATH = Path(__file__).with_name("high_scores.json")
 TURN_DIRECTIONS = {
     "w": (0, -1),
     "s": (0, 1),
@@ -69,62 +76,294 @@ def create_food(snake_positions):
     return random.choice(free_cells) if free_cells else None
 
 
+def load_high_scores(path=HIGH_SCORES_PATH):
+    try:
+        stored_data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        stored_data = {}
+
+    if not isinstance(stored_data, dict):
+        raise ValueError(f"Invalid high-score data in {path}")
+
+    if not isinstance(stored_data.get("players"), dict):
+        players = {}
+        for name, score in stored_data.items():
+            if not isinstance(name, str) or type(score) is not int or score < 0:
+                raise ValueError(f"Invalid legacy high-score data in {path}")
+            player_key = name.casefold()
+            players[player_key] = {
+                "name": name,
+                "high_score": score,
+                "settings": {},
+            }
+
+        best_player = max(
+            players.values(),
+            key=lambda player: player["high_score"],
+            default=None,
+        )
+        return {
+            "general_high_score": best_player["high_score"] if best_player else 0,
+            "general_high_score_player": best_player["name"] if best_player else None,
+            "last_player": None,
+            "players": players,
+        }
+
+    stored_players = stored_data["players"]
+    if not isinstance(stored_players, dict):
+        raise ValueError(f"Invalid player records in {path}")
+
+    players = {}
+    for player_key, player in stored_players.items():
+        if not isinstance(player_key, str) or not isinstance(player, dict):
+            raise ValueError(f"Invalid player record in {path}")
+        name = player.get("name")
+        player_score = player.get("high_score")
+        settings = player.get("settings", {})
+        if (
+            not isinstance(name, str)
+            or type(player_score) is not int
+            or player_score < 0
+            or not isinstance(settings, dict)
+        ):
+            raise ValueError(f"Invalid player record in {path}")
+        normalized_key = player_key.casefold()
+        if normalized_key in players:
+            raise ValueError(f"Duplicate player record in {path}: {player_key}")
+        players[normalized_key] = {
+            "name": name,
+            "high_score": player_score,
+            "settings": settings,
+        }
+
+    general_high_score = stored_data.get("general_high_score", 0)
+    general_player = stored_data.get("general_high_score_player")
+    if type(general_high_score) is not int or general_high_score < 0:
+        raise ValueError(f"Invalid general high score in {path}")
+    if general_player is not None and not isinstance(general_player, str):
+        raise ValueError(f"Invalid general high-score player in {path}")
+
+    best_player = max(
+        players.values(),
+        key=lambda player: player["high_score"],
+        default=None,
+    )
+    if best_player and best_player["high_score"] > general_high_score:
+        general_high_score = best_player["high_score"]
+        general_player = best_player["name"]
+
+    last_player = stored_data.get("last_player")
+    if last_player is not None:
+        if not isinstance(last_player, str):
+            raise ValueError(f"Invalid last player in {path}")
+        last_player = last_player.casefold()
+        if last_player not in players:
+            raise ValueError(f"Unknown last player in {path}: {last_player}")
+
+    return {
+        "general_high_score": general_high_score,
+        "general_high_score_player": general_player,
+        "last_player": last_player,
+        "players": players,
+    }
+
+
+def save_high_scores(high_scores, path=HIGH_SCORES_PATH):
+    path.write_text(
+        json.dumps(high_scores, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 food = create_food(segments)
 score = 0
 
-# Ask for the player's name and a valid snake color before opening the game.
-player_name = input("What's your name? ").strip() or "friend"
+high_scores = load_high_scores()
 color_choices = {
-    "1": "orange",
-    "2": "green",
-    "3": "blue",
-    "4": "purple",
-    "5": "yellow",
-    "6": "cyan",
+    "1": ("Light orange", "#FFB347"),
+    "2": ("Dark orange", "#CC5500"),
+    "3": ("Light green", "#90EE90"),
+    "4": ("Dark green", "#006400"),
+    "5": ("Light blue", "#87CEFA"),
+    "6": ("Dark blue", "#00008B"),
+    "7": ("Light purple", "#D8BFD8"),
+    "8": ("Dark purple", "#4B0082"),
+    "9": ("Light yellow", "#FFFACD"),
+    "10": ("Dark yellow", "#B8860B"),
+    "11": ("Light cyan", "#E0FFFF"),
+    "12": ("Dark cyan", "#008B8B"),
+}
+background_choices = {
+    "1": ("Brown", "#A52A2A"),
+    "2": ("Charcoal", "#202124"),
+    "3": ("Navy", "#172554"),
+    "4": ("Forest green", "#14532D"),
+    "5": ("Plum", "#581C87"),
+    "6": ("Dark teal", "#134E4A"),
+}
+speed_choices = {
+    "1": ("Slow", 8),
+    "2": ("Normal", 5),
+    "3": ("Fast", 3),
+    "4": ("Very fast", 1),
 }
 
-print(f"Hi, {player_name}!")
-print("Welcome to Snake! The goal is to eat the red apples and grow as long as possible.")
-print("Use W, A, S, and D or the arrow keys to change the snake's direction.")
-print("Choose a snake color:")
-for number, color in color_choices.items():
-    print(f"{number}. {color.title()}")
+parser = argparse.ArgumentParser(description="Play Wiggle Snake.")
+parser.add_argument("--name", metavar="NAME", help="use this player name")
+parser.add_argument(
+    "--same-settings",
+    action="store_true",
+    help="reuse the saved player, color, background, and speed settings",
+)
+args = parser.parse_args()
+if args.name is not None and not args.name.strip():
+    parser.error("--name cannot be empty")
 
-while True:
-    color_choice = input(f"{player_name}, enter a number from 1 to 6: ").strip()
-    if color_choice in color_choices:
-        snake_color = color_choices[color_choice]
-        break
-    print(f"Please choose one of the listed colors, {player_name}.")
+if args.name is not None:
+    player_name = args.name.strip()
+elif args.same_settings:
+    player_key = high_scores["last_player"]
+    if player_key is None:
+        raise SystemExit(
+            "No saved player settings yet. Run once without --same-settings first."
+        )
+    player_name = high_scores["players"][player_key]["name"]
+else:
+    player_name = input("What's your name? ").strip() or "friend"
 
+player_key = player_name.casefold()
+player_profile = high_scores["players"].get(player_key)
+if args.same_settings:
+    if player_profile is None:
+        raise SystemExit(
+            f"No saved settings for {player_name!r}. "
+            "Run once without --same-settings first."
+        )
 
+    settings = player_profile["settings"]
+    snake_color = settings.get("snake_color")
+    background_color = settings.get("background_color")
+    saved_move_every = settings.get("move_every")
+    valid_snake_colors = {value for _, value in color_choices.values()}
+    valid_background_colors = {value for _, value in background_choices.values()}
+    valid_speeds = {value for _, value in speed_choices.values()}
+    if (
+        not isinstance(snake_color, str)
+        or not isinstance(background_color, str)
+        or type(saved_move_every) is not int
+        or snake_color not in valid_snake_colors
+        or background_color not in valid_background_colors
+        or saved_move_every not in valid_speeds
+    ):
+        raise SystemExit(
+            f"Saved settings for {player_name!r} are incomplete or invalid. "
+            "Run once without --same-settings to choose settings again."
+        )
+    MOVE_EVERY = saved_move_every
+    print(f"Reusing saved settings for {player_name}.")
+else:
+    print(f"Hi, {player_name}!")
+    print("Welcome to Snake! The goal is to eat the red apples and grow as long as possible.")
+    print("Use W, A, S, and D or the arrow keys to change the snake's direction.")
+
+    print("Choose a snake color:")
+    for number, (color_name, _) in color_choices.items():
+        print(f"{number}. {color_name}")
+
+    while True:
+        color_choice = input(
+            f"{player_name}, enter a number from 1 to {len(color_choices)}: "
+        ).strip()
+        if color_choice in color_choices:
+            snake_color = color_choices[color_choice][1]
+            break
+        print(f"Please choose one of the listed colors, {player_name}.")
+
+    print("Choose a background color:")
+    for number, (color_name, _) in background_choices.items():
+        print(f"{number}. {color_name}")
+
+    while True:
+        background_choice = input(
+            f"{player_name}, enter a number from 1 to {len(background_choices)}: "
+        ).strip()
+        if background_choice in background_choices:
+            background_color = background_choices[background_choice][1]
+            break
+        print(f"Please choose one of the listed colors, {player_name}.")
+
+    print("Choose a speed:")
+    for number, (speed_name, _) in speed_choices.items():
+        print(f"{number}. {speed_name}")
+
+    while True:
+        speed_choice = input(
+            f"{player_name}, enter a number from 1 to {len(speed_choices)}: "
+        ).strip()
+        if speed_choice in speed_choices:
+            MOVE_EVERY = speed_choices[speed_choice][1]
+            break
+        print(f"Please choose one of the listed speeds, {player_name}.")
+
+    if player_profile is None:
+        player_profile = {
+            "name": player_name,
+            "high_score": 0,
+            "settings": {},
+        }
+        high_scores["players"][player_key] = player_profile
+    else:
+        player_profile["name"] = player_name
+
+    player_profile["settings"] = {
+        "snake_color": snake_color,
+        "background_color": background_color,
+        "move_every": MOVE_EVERY,
+    }
+
+high_scores["last_player"] = player_key
+save_high_scores(high_scores)
+high_score = player_profile["high_score"]
+general_high_score = high_scores["general_high_score"]
+general_high_score_player = high_scores["general_high_score_player"]
+player_display_name = player_name.upper()
+if len(player_display_name) > 18:
+    player_display_name = f"{player_display_name[:15]}..."
+print(f"Your personal high score is {high_score}.")
+print(f"General high score is {general_high_score}.")
 
 # p5 calls setup once to create the game window.
 def setup():
     global score_font
 
     size(CANVAS_WIDTH, CANVAS_HEIGHT)
+    glfw.maximize_window(p5_runtime.sketch._backend._id)
     no_stroke()
-    score_font = create_font("DejaVuSans.ttf", 30)
+    score_font = create_font("DejaVuSans.ttf", 24)
+
+
+def draw_game_over():
+    background('lightgreen')
+    fill('red')
+    text_align(CENTER, CENTER)
+    text_font(create_font("DejaVuSans.ttf", 72))
+    text_leading(20)
+    text(
+        f"GAME OVER\nYOUR SCORE: {score}\nPERSONAL BEST: {high_score}\n"
+        f"GENERAL BEST: {general_high_score}\n",
+        CANVAS_WIDTH / 2,
+        CANVAS_HEIGHT / 2,
+    )
 
 
 # p5 repeatedly calls draw to update and display each frame.
 def draw():
-    global animation_time, food, game_over, move_counter, score
+    global animation_time, food, game_over, general_high_score
+    global general_high_score_player, high_score, move_counter, score
 
     # Show the final score and stop updating after a collision.
     if game_over:
-        background('black')
-        fill('red')
-        text_align(CENTER, CENTER)
-        text_font(create_font("DejaVuSans.ttf", 72))
-        text_leading(20)
-        text(
-            f"GAME OVER\nYOUR SCORE: {score}\n",
-            CANVAS_WIDTH / 2,
-            CANVAS_HEIGHT / 2,
-        )
-        no_loop()
+        draw_game_over()
         return
 
     animation_time += 1
@@ -153,12 +392,32 @@ def draw():
             segments.insert(0, next_head)
             if next_head == food:
                 score += 1
+                new_record = False
+                if score > high_score:
+                    high_score = score
+                    player_profile["high_score"] = high_score
+                    new_record = True
+                if score > general_high_score:
+                    general_high_score = score
+                    general_high_score_player = player_name
+                    high_scores["general_high_score"] = general_high_score
+                    high_scores["general_high_score_player"] = (
+                        general_high_score_player
+                    )
+                    new_record = True
+                if new_record:
+                    save_high_scores(high_scores)
                 food = create_food(segments)
             else:
                 segments.pop()
 
+    if game_over:
+        draw_game_over()
+        no_loop()
+        return
+
     # Clear the previous frame and redraw the border.
-    background('black')
+    background(background_color)
     no_stroke()
     fill('white')
     rect(0, SCOREBOARD_HEIGHT, CANVAS_WIDTH, BORDER_WIDTH)
@@ -176,21 +435,29 @@ def draw():
     text_align(CENTER, CENTER)
     text_font(score_font)
     text_leading(10)
-    scoreboard_text_y = SCOREBOARD_HEIGHT / 2 - 6
-    text(f"SCORE: {score}\n", CANVAS_WIDTH * 5/7, scoreboard_text_y)
-
-    # fill('white')
-    # text_align(LEFT, CENTER)
-    # text_font(score_font)
-    # text_leading(10)
-    text("WIGGLE SNAKE 1P\n", CANVAS_WIDTH * 1/7, scoreboard_text_y)
-
-    text("WHO CAN EAT THE MOST?\n", CANVAS_WIDTH * 2/5, scoreboard_text_y)
-
+    scoreboard_left_x = CANVAS_WIDTH / 4
+    scoreboard_right_x = CANVAS_WIDTH * 3 / 4
+    scoreboard_top_y = SCOREBOARD_HEIGHT / 4
+    scoreboard_bottom_y = SCOREBOARD_HEIGHT * 3 / 4
     text(
-        f"PLAYER: {player_name.upper()}\n",
-        CANVAS_WIDTH * 6/7,
-        scoreboard_text_y,
+        "WIGGLE SNAKE 1P\n",
+        scoreboard_left_x,
+        scoreboard_top_y,
+    )
+    text(
+        f"PLAYER: {player_display_name}\n",
+        scoreboard_right_x,
+        scoreboard_top_y,
+    )
+    text(
+        f"SCORE: {score}  BEST: {max(score, high_score)}\n",
+        scoreboard_left_x,
+        scoreboard_bottom_y,
+    )
+    text(
+        f"GENERAL BEST: {general_high_score}\n",
+        scoreboard_right_x,
+        scoreboard_bottom_y,
     )
 
     # Draw the apple before the snake.
@@ -268,7 +535,6 @@ def key_pressed(event):
     # Ignore a direct reversal so the snake cannot turn back into itself.
     if next_direction and next_direction != (-direction[0], -direction[1]):
         direction = next_direction
-
 
 # Start the p5 sketch.
 run()
